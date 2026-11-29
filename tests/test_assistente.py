@@ -9,6 +9,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -107,7 +108,7 @@ class FerramentasAssistenteTests(unittest.TestCase):
     def test_parametros_invalidos_outro_estado_e_sql_nao_sao_executados(self):
         with patch.object(self.ferramentas, "_consultar") as executar:
             for argumentos in (dict(codigo_municipio="310620", ano=2026),
-                               dict(codigo_municipio="320530", ano="2026"),
+                               dict(codigo_municipio="320530", ano="2026.0"),
                                dict(codigo_municipio="320530", ano=2026, sql="DELETE FROM casos_dengue")):
                 self.assertFalse(self.executar("consultar_historico", argumentos).sucesso)
             self.assertFalse(self.executar("executar_sql", dict(sql="DELETE FROM municipios")).sucesso)
@@ -122,6 +123,27 @@ class FerramentasAssistenteTests(unittest.TestCase):
         self.assertEqual(consulta.resultado["resultados"][0]["registros_previstos"], 100)
         self.assertFalse(self.executar("consultar_previsao", dict(data_inicio="2026-11-08")).sucesso)
         self.assertFalse(self.executar("consultar_previsao", dict(data_inicio="2026-02-30")).sucesso)
+
+    def test_historico_normaliza_inteiros_textuais_e_aliases_sem_alterar_o_recorte(self):
+        consulta = self.executar("consultar_historico", dict(
+            codigo_ibge="320530", ano="2025", semana_inicio="1", semana_fim="3",
+        ))
+        self.assertTrue(consulta.sucesso)
+        self.assertEqual(consulta.argumentos, dict(codigo_municipio="320530", ano=2025,
+            semana_inicial=1, semana_final=3, fonte="sinan"))
+        self.assertEqual(consulta.resultado["resumo"]["total_registros_observados"], 10)
+        self.assertEqual([r["registros_notificados"] for r in consulta.resultado["semanas"]], [10, 0, None])
+
+    def test_normalizacao_nao_aceita_booleanos_floats_expressoes_ou_aliases_ambiguos(self):
+        with patch.object(self.ferramentas, "_consultar") as consultar:
+            for ano in (True, 2025.0, "2025.0", "2e3", "2025 OR 1=1", "9999999999999"):
+                with self.subTest(ano=ano):
+                    self.assertFalse(self.executar("consultar_historico", dict(
+                        codigo_municipio="320530", ano=ano,
+                    )).sucesso)
+            duplicado = dict(codigo_municipio="320530", ano=2025, semana_inicial=1, semana_inicio=2)
+            self.assertFalse(self.executar("consultar_historico", duplicado).sucesso)
+            consultar.assert_not_called()
 
     def test_consultas_nao_modificam_tabelas_e_catalogo_nao_expoe_escrita(self):
         antes = self.snapshot()
@@ -196,7 +218,9 @@ class FerramentasAssistenteTests(unittest.TestCase):
         observacao = cliente.requisicoes[1]["mensagens"][-1]
         self.assertEqual(observacao["role"], "tool")
         self.assertEqual(observacao["tool_call_id"], "call_1")
-        self.assertEqual(json.loads(observacao["content"])["semanas"][0]["registros_notificados"], 10)
+        tabela = json.loads(observacao["content"])["semanas"]
+        self.assertEqual(tabela["valores_constantes"]["registros_notificados"], 10)
+        self.assertEqual(resposta.consultas[0].resultado["semanas"][0]["registros_notificados"], 10)
         self.assertEqual(cliente.requisicoes[0]["escolha"], "auto")
 
     def test_identificador_repetido_e_limite_de_chamadas_interrompem_o_ciclo(self):
@@ -207,6 +231,39 @@ class FerramentasAssistenteTests(unittest.TestCase):
         cliente = ProvedorSimulado([chamada("listar_municipios", {}, f"call_{n}") for n in range(MAX_RODADAS)])
         with self.assertRaisesRegex(ErroAssistente, "limite"):
             conversar(pedido, cliente, self.ferramentas)
+
+    def test_falha_da_ferramenta_nao_pede_parametros_ja_fornecidos(self):
+        cliente = ProvedorSimulado([
+            chamada("listar_municipios", dict(nome="Vitoria"), "cadastro"),
+            chamada("consultar_historico", dict(codigo_municipio="320530", ano="invalido"), "historico"),
+            MensagemLLM(role="assistant", content='{"motivo":"faltam_parametros"}'),
+        ])
+        resposta = conversar(AssistenteRequest(pergunta="Consulte Vitória em 2025."), cliente, self.ferramentas)
+        self.assertFalse(resposta.consultas[-1].sucesso)
+        self.assertIn("validar os argumentos", resposta.resposta)
+        self.assertNotIn("Informe o município", resposta.resposta)
+
+    def test_falha_sql_nao_autoriza_fatos_baseados_apenas_no_cadastro(self):
+        cliente = ProvedorSimulado([
+            chamada("listar_municipios", dict(nome="Vitoria"), "cadastro"),
+            chamada("consultar_historico", dict(codigo_municipio="320530", ano=2025), "historico"),
+            MensagemLLM(role="assistant", content="Foram 17823 registros, mesmo sem consultar."),
+        ])
+        with patch.object(self.ferramentas, "consultar_historico", side_effect=SQLAlchemyError("detalhe-interno")):
+            resposta = conversar(AssistenteRequest(pergunta="Consulte Vitória em 2025."), cliente, self.ferramentas)
+        self.assertIn("Não foi possível obter os dados", resposta.resposta)
+        self.assertNotIn("17823", resposta.resposta)
+        self.assertNotIn("detalhe-interno", resposta.resposta)
+
+    def test_correcao_bem_sucedida_supera_uma_tentativa_anterior_invalida(self):
+        cliente = ProvedorSimulado([
+            chamada("consultar_historico", dict(codigo_municipio="320530", ano="invalido"), "erro"),
+            chamada("consultar_historico", dict(codigo_municipio="320530", ano="2025", semana_final="3"), "corrigida"),
+            MensagemLLM(role="assistant", content="O total observado é 10 registros."),
+        ])
+        resposta = conversar(AssistenteRequest(pergunta="Consulte Vitória em 2025."), cliente, self.ferramentas)
+        self.assertTrue(resposta.consultas[-1].sucesso)
+        self.assertEqual(resposta.resposta, "O total observado é 10 registros.")
 
     def test_comparacao_com_busca_de_nomes_e_consulta_intermediaria_cabe_no_ciclo(self):
         cliente = ProvedorSimulado([
@@ -295,11 +352,30 @@ class ClienteGroqTests(unittest.TestCase):
             self.assertEqual(body["max_completion_tokens"], 2048)
             return httpx.Response(200, json=dict(choices=[dict(message=chamada("listar_municipios", {}).model_dump(), finish_reason="tool_calls")]))
 
-        with httpx.Client(transport=httpx.MockTransport(responder)) as http:
-            cliente = ClienteGroq("chave-ficticia-teste", "openai/gpt-oss-120b", http)
-            self.assertTrue(cliente.completar([dict(role="user", content="Consulte municípios")], definicoes_ferramentas(), escolha="required").tool_calls)
-            self.assertEqual(cliente.uso.chamadas_api, 1)
-            self.assertIsNone(cliente.uso.tokens_total)
+        for modelo in ("openai/gpt-oss-20b", "openai/gpt-oss-120b"):
+            with self.subTest(modelo=modelo), httpx.Client(transport=httpx.MockTransport(responder)) as http:
+                cliente = ClienteGroq("chave-ficticia-teste", modelo, http)
+                self.assertTrue(cliente.completar([dict(role="user", content="Consulte municípios")], definicoes_ferramentas(), escolha="required").tool_calls)
+                self.assertEqual(cliente.uso.chamadas_api, 1)
+                self.assertIsNone(cliente.uso.tokens_total)
+
+    def test_contexto_grande_registra_413_sem_repetir_nem_culpar_compatibilidade(self):
+        erro = dict(error=dict(type="tokens", code="rate_limit_exceeded",
+                              message="Limit 8000, Requested 12115. chave-ficticia"))
+        pedidos = []
+        def responder(request):
+            pedidos.append(request)
+            return httpx.Response(413, json=erro)
+        with self.assertLogs("dengueprev.assistente") as logs, httpx.Client(
+            transport=httpx.MockTransport(responder),
+        ) as http:
+            with self.assertRaises(ErroAssistente) as exc:
+                ClienteGroq("chave-ficticia", "openai/gpt-oss-20b", http).completar([], [])
+        self.assertEqual(len(pedidos), 1)
+        self.assertIn("limite de tokens", str(exc.exception))
+        self.assertNotIn("compatibilidade", str(exc.exception))
+        self.assertIn("12115", " ".join(logs.output))
+        self.assertNotIn("chave-ficticia", " ".join(logs.output))
 
     def test_retry_respeita_prazo_curto_e_acumula_uso_sem_textos(self):
         respostas = iter([

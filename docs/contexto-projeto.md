@@ -122,16 +122,48 @@ as consultas SESA anteriores. Detalhes em [avaliacao-sinan-2026.md](avaliacao-si
 - [x] Integração inicial de previsões, indisponibilidades, datas de referência, assistente e referências documentais à interface.
 - [x] Mapa municipal IBGE, comparação de duas cidades por semanas comuns e indicadores de população/clima na interface.
 - [x] Intervalo de semanas, seleção pelo mapa/ranking, busca, CSV e compartilhamento dos filtros pelo endereço.
+- [x] Tema claro/escuro integrado no código: escolha inicial do sistema, alternância e preferência salva. Compilação e 46 testes frontend aprovados no commit `9a0b383`.
+- [ ] Publicar o frontend com o tema e confirmar o botão no endereço de produção.
 - [ ] Conferir visualmente a interface, a responsividade e a navegação com usuários.
 - [ ] Testar os fluxos completos entre interface, API, banco, ML e Groq, incluindo falhas e limites de uso.
 - [x] MVP publicado na Vercel/Render; cadastro, histórico, comparação, modelos, previsão SINAN e catálogo documental conferidos por HTTP.
 - [x] Preparar carregamento de até 90 segundos, cota persistente e CORS restrito no código local.
 - [x] Pacote dos dois experimentos ativos, com snapshots, hashes e restauração testada sem refazer ETL.
 - [x] Roteiro HTTP reproduzível sem chamadas Groq; oito grupos conferidos com o Supabase real.
-- [x] Workflow de testes Python/frontend e compilação preparado; execução no GitHub depende do próximo push.
+- [x] Workflow de testes Python/frontend e compilação executado com sucesso no GitHub no commit `9a0b383`.
 - [x] Avaliação adicional real do GPT-OSS 20B com resposta documental e recusa de prescrição, consumo registrado.
 - [ ] Publicar o chat público com limites de uso e conferir o fluxo completo em produção.
 - [ ] Consolidar documentação, reprodução do projeto, avaliações e limitações para a entrega final.
+
+### Ordem para fechar a entrega
+
+1. **Publicação:** confirmar frontend e backend nos commits atuais, CORS com a
+   origem correta, cota persistente e modelos disponíveis após cada deploy.
+   O sucesso dos testes no GitHub não comprova a atualização da hospedagem.
+2. **Fluxo completo online:** conferir histórico, mapa, comparação, população,
+   clima, filtros/CSV, previsões, conversa e referências. Incluir início lento
+   da API, ausência de dados e falhas recuperáveis. Verificar bloqueios de cota
+   sem esgotar o limite diário apenas para demonstrá-lo.
+3. **Interface:** revisar desktop/celular, teclado, contraste e disposição nos
+   dois temas; confirmar preferência após recarregar. Ajustar o script inicial
+   para manter o fallback do sistema quando o armazenamento estiver bloqueado.
+4. **IA da demonstração:** registrar o modelo Groq efetivamente publicado e
+   avaliar também consultas numéricas, comparação, datas indisponíveis,
+   ausência versus zero, fontes separadas, paráfrases e instruções indevidas.
+   As avaliações anteriores de 120B não cobrem automaticamente o 20B; os dois
+   testes reais adicionais de 20B cobriram somente RAG e recusa clínica.
+5. **Reprodução:** disponibilizar o pacote dos modelos e seu hash, confirmar o
+   acesso aos dados originais e testar a preparação em outro ambiente com as
+   versões registradas. Credenciais permanecem fora do Git.
+6. **Material final:** confrontar a implementação com o relatório inicial e as
+   exigências da entrega; consolidar arquitetura, métricas, avaliação da IA,
+   instruções e evidências. Explicar a seleção da persistência, a data dos
+   snapshots e as limitações de cobertura/representatividade. Ensaiar o roteiro
+   de apresentação e manter os recursos da demonstração disponíveis.
+
+Esta lista organiza as pendências; não declara concluída a publicação, a
+revisão visual ou a validação científica das fontes. A última conferência do
+site público ainda não continha os arquivos do tema, apesar do código aprovado.
 
 ### O que já funciona
 
@@ -734,6 +766,29 @@ sessão. A revisão visual e a validação completa do ambiente publicado
 continuam pendentes, assim como a ampliação da avaliação semântica e a
 consolidação do material final. Limitações científicas de cobertura e
 representatividade climática permanecem declaradas.
+
+## Correção do assistente — 27/11/2026
+
+A falha anual de Vitória foi reproduzida: cadastro e SQL retornavam dados,
+mas o Groq 20B recusava a resposta histórica completa com HTTP 413, limite
+8.000 e pedido de 12.115 tokens. A consulta SINAN de semanas 1–52 de 2024
+retorna 17.823 registros observados; não é apresentada como confirmação de casos.
+
+Na versão 0.13.1, o contexto de tabelas é compactado sem perda de valores,
+mantendo os resultados completos na API. Os parâmetros de GPT-OSS foram
+confirmados com 20B e 120B. Também foram acrescentados normalização limitada
+de inteiros textuais/aliases, diagnóstico com credenciais ocultas e tratamento
+que não atribui falhas de ferramentas à falta de parâmetros do usuário.
+`backend/controle_uso.py` permaneceu inalterado.
+
+Os dois modelos responderam 17.823 no teste real. A investigação teve dez
+tentativas HTTP e 20.276 tokens informados; duas respostas de erro não tinham
+usage. As chamadas foram encerradas. Passaram 232 testes e 131 subtestes.
+Detalhes, limitações e evidências em `avaliacao-assistente.md`.
+
+A correção está local e depende de commit/push e publicação no Render.
+Depois da atualização, confirmar `/openapi.json` com versão 0.13.1 e repetir
+a pergunta de Vitória pelo site. Isso não requer refazer o ETL ou a carga.
 
 ## Acompanhar a implementação
 

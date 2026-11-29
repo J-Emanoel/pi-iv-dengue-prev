@@ -1,17 +1,19 @@
 """Funções permitidas à LLM: somente agregados do ES, com argumentos validados."""
 
 import json
+import re
 import unicodedata
 from datetime import date
 from typing import Annotated, Literal
 
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend.analitica import BASE_ANALITICA, BASE_SESA
 from backend.database import DatabaseConfigurationError, SessionLocal
+from backend.diagnostico_ia import LOGGER, texto_seguro
 from backend.models import Municipio
 from backend.previsoes import ConsultaPrevisaoError, PrevisaoIndisponivelError, get_servico_previsoes
 from backend.rag import BaseDocumentalIndisponivelError, get_base_documental
@@ -33,12 +35,25 @@ class ModeloArgs(Argumentos):
 
 class PeriodoArgs(ModeloArgs):
     ano: int = Field(ge=2020, le=2026, description="Ano epidemiológico; pode diferir do ano civil nas semanas de borda.")
-    semana_inicial: int = Field(default=1, ge=1, le=53)
-    semana_final: int | None = Field(default=None, ge=1, le=53, description="Omita para usar a última semana do calendário do ano.")
+    semana_inicial: int = Field(default=1, ge=1, le=53,
+                               validation_alias=AliasChoices("semana_inicial", "semana_inicio"))
+    semana_final: int | None = Field(default=None, ge=1, le=53,
+        validation_alias=AliasChoices("semana_final", "semana_fim"),
+        description="Omita para usar a última semana do calendário do ano.")
+
+    @field_validator("ano", "semana_inicial", "semana_final", mode="before")
+    @classmethod
+    def normalizar_inteiro(cls, valor):
+        # Aceita apenas texto decimal canônico: não aceita bool, float, SQL ou expressões.
+        if isinstance(valor, str) and re.fullmatch(r"[0-9]{1,4}", valor.strip()):
+            return int(valor.strip())
+        return valor
 
 
 class HistoricoArgs(PeriodoArgs):
-    codigo_municipio: str = Field(pattern=r"^32\d{4}$", description="Código municipal de seis dígitos, obtido no cadastro.")
+    codigo_municipio: str = Field(pattern=r"^32\d{4}$",
+        validation_alias=AliasChoices("codigo_municipio", "codigo_ibge"),
+        description="Código municipal de seis dígitos, obtido no cadastro. Exemplo: 320530 para Vitória; não use o código de sete dígitos.")
 
 
 class ComparacaoArgs(PeriodoArgs):
@@ -108,7 +123,13 @@ class FerramentasIA:
             return _consulta_com_erro(nome, {}, "ferramenta_nao_permitida", "Use somente as funções declaradas.")
         try:
             argumentos = _validar_argumentos(nome, argumentos_json, fonte_padrao)
-        except (ValueError, TypeError, ValidationError):
+        except ValidationError as exc:
+            campos = [".".join(map(str, erro["loc"])) for erro in exc.errors(include_input=False)]
+            LOGGER.warning("Tool argumentos invalidos: ferramenta=%s campos=%s", nome, texto_seguro(campos))
+            return _consulta_com_erro(nome, {}, "argumentos_invalidos",
+                "Confira os campos " + ", ".join(campos) + ": ano e semanas devem ser inteiros; use o código ES de seis dígitos do cadastro.")
+        except (ValueError, TypeError):
+            LOGGER.warning("Tool JSON invalido: ferramenta=%s", nome)
             return _consulta_com_erro(nome, {}, "argumentos_invalidos",
                 "Confira tipos, campos permitidos, município ES e limites do esquema.")
         try:
@@ -119,11 +140,15 @@ class FerramentasIA:
                         "mensagem": "Nenhum trecho suficiente foi encontrado. Não complete com conhecimento externo."})
             return ConsultaAssistenteResponse(ferramenta=nome, argumentos=argumentos, sucesso=True, resultado=resultado)
         except (ConsultaPrevisaoError, ValueError) as exc:
+            LOGGER.warning("Tool consulta recusada: ferramenta=%s tipo=%s detalhe=%s",
+                           nome, type(exc).__name__, texto_seguro(exc))
             return _consulta_com_erro(nome, argumentos, "consulta_invalida", str(exc))
         except BaseDocumentalIndisponivelError:
             return _consulta_com_erro(nome, argumentos, "base_documental_indisponivel",
                 "A base documental está indisponível. Não substitua os trechos por conhecimento externo.")
-        except (DatabaseConfigurationError, SQLAlchemyError, PrevisaoIndisponivelError):
+        except (DatabaseConfigurationError, SQLAlchemyError, PrevisaoIndisponivelError) as exc:
+            LOGGER.error("Tool dados indisponiveis: ferramenta=%s tipo=%s detalhe=%s",
+                         nome, type(exc).__name__, texto_seguro(exc))
             return _consulta_com_erro(nome, argumentos, "dados_indisponiveis",
                 "Não foi possível obter os dados. Confira conexão e artefatos locais; não estime valores ausentes.")
 

@@ -415,6 +415,16 @@ resultados. As instruções e validações restringem o escopo, distinguem fonte
 e datas e tratam falhas. A verificação de referências não comprova sozinha a
 fidelidade semântica de cada frase; essa dimensão também exige avaliação.
 
+### Contexto e diagnóstico da IA
+
+`backend/contexto_ia.py` prepara as representações enviadas à LLM: tabelas
+compactadas sem perda dos valores e seleção do histórico recente. Os dados
+completos continuam em `consultas` na resposta da API.
+
+`backend/diagnostico_ia.py` registra erros do Groq com status, código, mensagem
+e request ID, ocultando credenciais e excluindo prompts/gerações rejeitadas.
+Também fornece a redação de detalhes usada nos logs das ferramentas.
+
 ### `backend/ferramentas_ia.py`
 
 Declara `CATALOGO`, os esquemas dos argumentos e as operações de leitura.

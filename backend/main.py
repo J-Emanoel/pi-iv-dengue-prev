@@ -30,7 +30,7 @@ from backend.schemas import (
 )
 
 from fastapi.middleware.cors import CORSMiddleware
-app = FastAPI(title="API DenguePrev - ES", version="0.13.0")
+app = FastAPI(title="API DenguePrev - ES", version="0.13.1")
 app.add_middleware(CORSMiddleware, allow_origins=list(origens_permitidas()), allow_credentials=False,
     allow_methods=["GET", "POST"], allow_headers=["Content-Type"], expose_headers=["Retry-After"])
 

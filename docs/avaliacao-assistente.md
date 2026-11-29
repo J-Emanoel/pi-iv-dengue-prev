@@ -238,6 +238,64 @@ Esse é um teste pequeno, manual, com o modelo 20B na API local; não comprova
 o fluxo no navegador nem substitui os cenários numéricos avaliados antes com
 120B. Citações válidas não garantem fidelidade de todas as respostas futuras.
 
+## Correção do histórico anual e diagnóstico HTTP — 27/11/2026
+
+Problema reproduzido com a pergunta sobre Vitória, SINAN, semanas 1–52 de
+2024. A consulta direta retornou 17.823 registros observados e 52 semanas.
+O cadastro e a consulta histórica também funcionaram nas duas primeiras
+rodadas reais do Groq 20B. A terceira requisição falhou com HTTP 413:
+`type=tokens`, `code=rate_limit_exceeded`, limite 8.000 e pedido de 12.115
+tokens. O erro amigável antigo sugeria incompatibilidade de modelo, mas a
+causa observada foi o tamanho do contexto, não a inexistência dos registros.
+
+O histórico completo tinha aproximadamente 27 KB. `contexto_ia.py` passou a
+representar tabelas por colunas, linhas e valores constantes, sem perder
+células, zeros ou ausências. O resumo e os totais continuam calculados pelo
+backend; a resposta HTTP da API mantém o resultado completo para o frontend.
+As mensagens anteriores da conversa enviadas ao modelo ficam limitadas às
+mais recentes, até 4.000 caracteres. No cenário reproduzido, a última
+requisição caiu de 39.020 para cerca de 16.376 bytes.
+
+A validação também recusava o ano quando recebido como texto decimal. Foi
+reproduzida a recusa de `"2024"`, embora `2024` retornasse os dados. Agora a
+ferramenta normaliza somente textos decimais de ano/semanas e aceita os aliases
+`semana_inicio`, `semana_fim` e `codigo_ibge`. Limites, calendário, código ES,
+campos extras e rejeição de booleanos, floats e expressões continuam validados.
+Não foi possível comprovar quais argumentos causaram a falha histórica anterior
+em produção, pois os logs antigos não os identificavam.
+
+Os parâmetros documentados de GPT-OSS continuaram aceitos: `reasoning_effort=low`,
+`include_reasoning=false` e chamadas sequenciais. Não foi necessário trocar
+de modelo ou remover esses parâmetros. Referências:
+[reasoning](https://console.groq.com/docs/reasoning),
+[tool calling](https://console.groq.com/docs/tool-use/local-tool-calling) e
+[erros HTTP](https://console.groq.com/docs/errors).
+
+O diagnóstico agora registra modelo, status, tentativa, request ID e os campos
+úteis do corpo de erro. Autenticação, URL de banco, identificação da organização,
+prompts e `failed_generation` não são registrados. Falhas de ferramentas deixam
+de virar uma solicitação indevida de município/período ou um número inventado.
+
+| Execução real | Tentativas HTTP | Respostas com usage | Tokens informados | Resultado |
+| --- | --- | --- | --- | --- |
+| 20B antes da correção | 3 | 2 | 3.401 | HTTP 413 na rodada final. |
+| 20B corrigido | 4 | 3 | 8.432 | 17.823 registros; uma repetição curta após HTTP 429. |
+| 120B corrigido | 3 | 3 | 8.443 | 17.823 registros; três respostas HTTP 200. |
+| Total da investigação | 10 | 8 | 20.276 | Chamadas externas encerradas. |
+
+As duas respostas finais foram conferidas contra os totais, a fonte e o
+período retornados pelo backend. Evidências locais ignoradas pelo Git:
+`data/processed/avaliacao_assistente_final/historico-corrigido-20b-2026-11-27.json`
+e o arquivo equivalente `historico-corrigido-120b-2026-11-27.json`.
+As duas respostas recusadas não informaram uso; o painel do provedor continua
+sendo a referência para o consumo total. O 429 transitório é distinto do
+413 original, e a repetição já existente respeitou o prazo do provedor.
+
+Passaram 232 testes Python e 131 subtestes, incluindo preservação dos resultados,
+tipos, aliases, falhas de SQL, logs sem segredos e payload dos dois modelos.
+`backend/controle_uso.py` não foi alterado. Esta correção é a versão 0.13.1 e
+precisa ser publicada no Render; não comprova a atualização do serviço online.
+
 ## Próximas verificações
 
 Em 26/11, a manutenção adicionou cota persistente ao chat público no backend,

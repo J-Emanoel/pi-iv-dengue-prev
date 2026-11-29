@@ -923,6 +923,21 @@ ficam nulos. Erros podem consumir recursos não informados nesse resumo, portant
 o painel Usage do Groq continua sendo a referência para o consumo da conta.
 Essa etapa não persiste prompts nem métricas de uso no banco.
 
+Na versão 0.13.1, tabelas são compactadas somente no contexto enviado à LLM;
+a API mantém os resultados completos. Mensagens anteriores ficam limitadas
+às mais recentes, até 4.000 caracteres. Ano e semanas em texto decimal são
+normalizados com validação dos mesmos limites.
+
+Erros do provedor aparecem nos logs com o prefixo `Groq recusou requisicao`,
+modelo, status, tentativa, request ID e corpo sanitizado. Erros das ferramentas
+usam `Tool argumentos invalidos` ou `Tool dados indisponiveis`. Não habilite
+dump de headers, prompts ou do `.env` para investigar uma falha.
+
+Um HTTP 413 indica contexto grande demais; não é tratado como incompatibilidade
+do modelo. No caso reproduzido de Vitória em 2024, o pedido anterior de 12.115
+tokens excedia o limite de 8.000 da conta. Os dois modelos responderam após
+a compactação, conforme a avaliação registrada.
+
 Erros 429 e falhas HTTP transitórias admitem uma nova tentativa por rodada,
 respeitando `retry-after` numérico de até cinco segundos. Esperas maiores são
 devolvidas como erro controlado, sem repetir antes do prazo. O cliente limita
