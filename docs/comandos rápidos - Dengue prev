@@ -1,0 +1,9 @@
+## Backend (FastAPI)
+- Instalar dependências: pip install -r requirements.txt
+- Rodar servidor local: uvicorn backend.main:app --reload
+- Rodar testes: pytest -q
+
+## Frontend (React + Vite)
+- Instalar pacotes: npm --prefix frontend install
+- Rodar ambiente local: npm --prefix frontend run dev
+- Gerar build: npm --prefix frontend run build
