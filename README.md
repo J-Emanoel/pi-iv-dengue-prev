@@ -4,10 +4,18 @@ Plataforma acadêmica para explorar registros públicos de dengue nos **78
 municípios do Espírito Santo**, consultar dados climáticos e populacionais e
 acompanhar estimativas de curto prazo com explicações apoiadas por IA.
 
-Desenvolvido no **Projeto Integrador IV**, o DenguePrev reúne tratamento de
-dados, banco relacional, análise preditiva e consulta em linguagem natural.
-As análises preservam a origem dos dados, a referência temporal e as limitações
-de interpretação.
+Desenvolvido no **Projeto Integrador IV** (Ciência da Computação — FAESA), o
+DenguePrev reúne tratamento de dados, banco relacional, análise preditiva e
+consulta em linguagem natural. As análises preservam a origem dos dados, a
+referência temporal e as limitações de interpretação.
+
+## Equipe
+
+- **Eduardo Gobbi**
+- **João Emanoel**
+- **Luis Felipe Andrade**
+- **Murillo Daré**
+- **Paulo Henrique Nascimento**
 
 ## Acesso online
 
